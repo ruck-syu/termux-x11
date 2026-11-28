@@ -17,8 +17,10 @@
         android:theme="@style/AppTheme"
         android:hardwareAccelerated="true"
         tools:ignore="DataExtractionRules,GoogleAppIndexingWarning">
-        <!-- phoshdroid: stateHidden|adjustNothing. The keyboard overlays the surface; resizing
-             the window would change the X root and Hyprland would reflow the whole desktop. -->
+        <!-- phoshdroid: stateHidden|adjustResize. The window shrinks for the keyboard, so the
+             surface and the X root shrink with it and the guest desktop dodges the keyboard
+             instead of hiding behind it; the guest follows a live root change (fit-x11.py,
+             omarchy-watch.py section 3). stateHidden keeps the keyboard closed at launch. -->
         <activity
             android:name=".MainActivity"
             android:taskAffinity=".MainActivity"
@@ -26,7 +28,7 @@
             android:supportsPictureInPicture="true"
             android:configChanges="fontScale|orientation|screenSize|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|screenLayout|touchscreen|colorMode|uiMode|smallestScreenSize|density"
             android:resizeableActivity="true"
-            android:windowSoftInputMode="stateHidden|adjustNothing"
+            android:windowSoftInputMode="stateHidden|adjustResize"
             android:exported="false">
         </activity>
         <activity

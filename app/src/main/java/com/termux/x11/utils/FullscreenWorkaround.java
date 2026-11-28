@@ -60,8 +60,12 @@ public class FullscreenWorkaround {
 
     /**
      * phoshdroid: only a window that asks to be resized for the keyboard may be resized here.
-     * MainActivity always sets ADJUST_NOTHING so the keyboard overlays the surface and the X
-     * root stays put; resizing the content view under that mode would reflow the desktop.
+     * MainActivity sets ADJUST_RESIZE, so the surface — and with it the X root, which
+     * LorieView derives from its measured size — shrinks for the keyboard and the desktop
+     * dodges it instead of hiding behind it. A fullscreen window (FLAG_FULLSCREEN, immersive
+     * flags, content `fitsSystemWindows=false`) is the case the platform does not reliably
+     * resize on its own (the bug this class exists for, linked at the top), so this listener is
+     * what makes it happen. Under any other adjust mode it stays inert.
      */
     private boolean resizesForKeyboard() {
         int adjust = mActivity.getWindow().getAttributes().softInputMode & SOFT_INPUT_MASK_ADJUST;

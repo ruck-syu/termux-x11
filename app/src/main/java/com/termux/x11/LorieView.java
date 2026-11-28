@@ -613,6 +613,17 @@ public class LorieView extends SurfaceView implements InputStub {
         MainActivity.getInstance().runOnUiThread(() -> mSurfaceCallback.surfaceChanged(getHolder(), PixelFormat.BGRA_8888, r.width(), r.height()));
     }
 
+    /**
+     * The X root for the current surface: the measured view, divided by the display-scale
+     * preference on the half-resolution path, or an explicit resolution the user chose.
+     *
+     * The measured view — never the display metrics — is the authority, because the view is what
+     * the window manager resizes. It is what makes a live root change work: when the keyboard
+     * opens and the window shrinks (ADJUST_RESIZE), the measured size shrinks with it, this
+     * method halves or passes it through, and [MainActivity]'s callback pushes the new size to
+     * Xlorie as the root. A cached display size here would leave the root at its old height and
+     * the keyboard would cover the desktop again.
+     */
     void getDimensionsFromSettings() {
         Prefs prefs = MainActivity.getPrefs();
         int width = getMeasuredWidth();

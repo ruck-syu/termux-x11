@@ -753,11 +753,12 @@ public class MainActivity extends AppCompatActivity {
             prefs.additionalKbdVisible.put(visible);
 
         setTerminalToolbarView();
-        // phoshdroid: always adjustNothing. The window keeps its size when the keyboard opens, so
-        // the surface (and with it the X root) never changes and the guest's desktop stays put;
-        // resizing or panning here reflows Hyprland for nothing. The stock Reseed preference is
-        // left in the settings screen but no longer decides this.
-        getWindow().setSoftInputMode(SOFT_INPUT_ADJUST_NOTHING);
+        // phoshdroid: resize for the keyboard. The window shrinks, so the surface shrinks, and
+        // LorieView derives the X root from the measured view (getDimensionsFromSettings), so the
+        // root shrinks with it: fit-x11.py keeps cage's window on the root, Hyprland follows, and
+        // the desktop dodges the keyboard instead of hiding behind it. The stock Reseed
+        // preference is left in the settings screen but no longer decides this.
+        getWindow().setSoftInputMode(SOFT_INPUT_ADJUST_RESIZE);
     }
 
     public void toggleExtraKeys() {
@@ -980,9 +981,10 @@ public class MainActivity extends AppCompatActivity {
         else
             window.clearFlags(FLAG_KEEP_SCREEN_ON);
 
-        // phoshdroid: the keyboard overlays; see toggleExtraKeys(). Never resize the window for
-        // it, or the X root changes and the desktop reflows.
-        window.setSoftInputMode(SOFT_INPUT_ADJUST_NOTHING);
+        // phoshdroid: resize for the keyboard (see toggleExtraKeys). The fullscreen window keeps
+        // FLAG_FULLSCREEN and the immersive flags, which is exactly the case the platform does
+        // not always resize on its own, so FullscreenWorkaround resizes the content view.
+        window.setSoftInputMode(SOFT_INPUT_ADJUST_RESIZE);
 
         ((FrameLayout) findViewById(android.R.id.content)).getChildAt(0).setFitsSystemWindows(!fullscreen);
 
