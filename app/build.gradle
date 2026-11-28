@@ -34,6 +34,9 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0'
     implementation 'androidx.preference:preference:1.2.1'
     compileOnly project(':shell-loader:stub')
+    // The keyboard gesture's timing rule is a pure class with JVM tests; nothing here needs
+    // Android to run them (`:termux-x11-app:testDebugUnitTest`).
+    testImplementation 'junit:junit:4.13.2'
 }
 afterEvaluate {
     tasks.register("generatePrefs") {

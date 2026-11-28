@@ -1066,6 +1066,15 @@ public class MainActivity extends AppCompatActivity {
     }
 
     /**
+     * Whether the soft keyboard is up right now. The four-finger gesture reads it as its last
+     * finger lifts: the same tap summons a keyboard that is down and dismisses one that is up.
+     */
+    public static boolean isKeyboardVisible() {
+        MainActivity activity = getInstance();
+        return activity != null && isImeVisible(activity);
+    }
+
+    /**
      * Shows the soft keyboard, idempotently: with the keyboard already up this changes nothing,
      * and it never takes the keyboard down. The host's text-focus watcher drives this, so an
      * unchanged state file must not toggle the keyboard back off.
