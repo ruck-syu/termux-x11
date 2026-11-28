@@ -824,6 +824,22 @@ public class LorieView extends SurfaceView implements InputStub {
     }
 
     /**
+     * Reports the desktop view as a text editor, which it is from the IME's side: every composed
+     * character goes to the X server through {@link #onCreateInputConnection}'s connection.
+     *
+     * Without this, `InputMethodManager.showSoftInput(this, ...)` refuses the view
+     * ({@code InputMethodManager} checks this flag before it will show a keyboard for a view),
+     * and the only way to raise the soft keyboard is the deprecated
+     * {@code toggleSoftInput(SHOW_FORCED, ...)}. The host's text-focus watcher asks with
+     * showSoftInput first ({@code MainActivity.showKeyboard}) and keeps the toggle as its
+     * fallback, so this override is what turns a request into a keyboard on this view.
+     */
+    @Override
+    public boolean onCheckIsTextEditor() {
+        return true;
+    }
+
+    /**
      * Unfortunately there is no direct way to focus inside X windows.
      * As a workaround we will reset IME on X window focus change and any user interaction
      * with LorieView except sending keys, text (Unicode) and mouse movements.

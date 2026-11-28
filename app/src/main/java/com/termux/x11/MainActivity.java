@@ -1072,12 +1072,14 @@ public class MainActivity extends AppCompatActivity {
      * and it never takes the keyboard down. The host's text-focus watcher drives this, so an
      * unchanged state file must not toggle the keyboard back off.
      *
-     * The [isImeVisible] check is what makes the toggle idempotent. [LorieView] does not report
-     * itself as a text editor (no `onCheckIsTextEditor` override), so `showSoftInput()` is refused
-     * for it; `toggleSoftInput(SHOW_FORCED, ...)` is the call the extra-keys button has always
-     * used on this fork and it reaches LorieView's [android.view.inputmethod.InputConnection],
-     * which is where composed text has to go (the extra-keys bar's text field only sends on its
-     * editor action). Focusing the LorieView afterwards is what binds typed text to it.
+     * The [isImeVisible] check is what makes the call idempotent, and [LorieView] reports itself
+     * as a text editor (`onCheckIsTextEditor`), which is what `showSoftInput` requires before it
+     * will raise a keyboard for a view. That is the request the platform's own text-focus rules
+     * know about; `toggleSoftInput(SHOW_FORCED, …)` — the call the extra-keys button has always
+     * used on this fork — stays behind it as the fallback for a window where `showSoftInput`
+     * declines (no focus at the moment the guest's record arrives, or an IME that answers false).
+     * Focusing the LorieView first is not optional either way: it owns the activity's
+     * [android.view.inputmethod.InputConnection], which is where composed text has to go.
      *
      * Honours the same rule as [setExternalKeyboardConnected]: with a hardware keyboard attached
      * and `showIMEWhileExternalConnected` off, no soft keyboard is shown at all.
@@ -1096,10 +1098,14 @@ public class MainActivity extends AppCompatActivity {
         }
         if (isImeVisible(activity))
             return true;
-        inputMethodManager.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0);
         LorieView view = activity.getLorieView();
-        if (view != null)
-            view.requestFocus();
+        if (view == null)
+            return false;
+        view.requestFocus();
+        if (inputMethodManager.showSoftInput(view, 0))
+            return true;
+        Log.d("MainActivity", "showKeyboard: showSoftInput declined, falling back to the toggle");
+        inputMethodManager.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0);
         return true;
     }
 
