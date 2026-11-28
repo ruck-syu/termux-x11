@@ -88,12 +88,6 @@ public class TouchInputHandler {
     /** Used to disambiguate a 2-finger gesture as a swipe or a pinch. */
     private final SwipeDetector mSwipePinchDetector;
 
-    /** Recognises the four-finger keyboard tap; see {@link #trackKeyboardGesture}. */
-    private final KeyboardGestureRecognizer mKeyboardGesture;
-
-    /** The pointer id the current gesture started with, so its travel is measured on that finger. */
-    private int mKeyboardGesturePointerId = -1;
-
     private InputStrategyInterface mInputStrategy;
     private final InputEventSender mInjector;
     private final MainActivity mActivity;
@@ -203,14 +197,6 @@ public class TouchInputHandler {
         // that intentional swipes are usually detected.
         float density = /*desktop*/ activity.getResources().getDisplayMetrics().density;
         mSwipeThreshold = 40 * density;
-
-        // The keyboard gesture's own bounds: four fingers wobble more than one, so it gets twice
-        // the touch slop (a deliberate swipe travels far beyond it), and Android's long-press
-        // timeout as the press cutoff, so a gesture the platform would call a long press is never
-        // this tap.
-        ViewConfiguration configuration = ViewConfiguration.get(/*desktop*/ activity);
-        mKeyboardGesture = new KeyboardGestureRecognizer(
-                2 * configuration.getScaledTouchSlop(), ViewConfiguration.getLongPressTimeout());
 
 //        mEdgeSlopInPx = ViewConfiguration.get(/*desktop*/ ctx).getScaledEdgeSlop();
 
@@ -336,12 +322,6 @@ public class TouchInputHandler {
             mTapDetector.onTouchEvent(event);
             mSwipePinchDetector.onTouchEvent(event);
 
-            // The keyboard gesture is observed here, after the input strategy and the detectors
-            // have had the event, so every touch path below sees exactly the stream it saw before:
-            // four fingers already resolve to no click (`mouseButtonFromPointerCount` returns
-            // BUTTON_UNDEFINED) and `onScroll` holds the cursor still from three fingers up.
-            trackKeyboardGesture(event);
-
             // For hardware touchpad in DeX (captured mode), handle physical click buttons
             if ((event.getSource() & InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD) {
                 currentBS = event.getButtonState();
@@ -375,64 +355,6 @@ public class TouchInputHandler {
         }
 
         return false;
-    }
-
-    /**
-     * Feeds one finger event to the keyboard gesture recogniser and performs the summon or
-     * dismiss it resolves. Observation only: the event is not consumed, and what the input
-     * strategy and the gesture detectors received is untouched.
-     *
-     * The result depends on whether the soft keyboard is up at the moment the last finger lifts,
-     * so the gesture summons a keyboard that is down and dismisses one that is up — the reason the
-     * recogniser answers SUMMON/DISMISS rather than "toggle". The preference is read here rather
-     * than cached, so turning the gesture off in the settings screen takes effect immediately.
-     */
-    private void trackKeyboardGesture(MotionEvent event) {
-        KeyboardGestureRecognizer.Result result = KeyboardGestureRecognizer.Result.NONE;
-
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                mKeyboardGesturePointerId = event.getPointerId(0);
-                mKeyboardGesture.onDown(event.getEventTime(), event.getX(), event.getY());
-                break;
-            case MotionEvent.ACTION_POINTER_DOWN:
-                mKeyboardGesture.onPointerDown();
-                break;
-            case MotionEvent.ACTION_MOVE: {
-                // Pointer index zero is not a stable identity: once the first finger lifts, index
-                // zero becomes a different finger somewhere else, and reading that as travel would
-                // kill a perfectly good tap. Follow the original pointer's id instead.
-                int index = event.findPointerIndex(mKeyboardGesturePointerId);
-                if (index >= 0)
-                    mKeyboardGesture.onMove(event.getX(index), event.getY(index));
-                break;
-            }
-            case MotionEvent.ACTION_POINTER_UP:
-                // Only the last finger up can resolve the gesture, so the keyboard reading is not
-                // consulted for an intermediate one.
-                mKeyboardGesture.onPointerUp(event.getEventTime(), event.getPointerCount() - 1, false);
-                break;
-            case MotionEvent.ACTION_UP:
-                result = mKeyboardGesture.onPointerUp(event.getEventTime(), 0,
-                        MainActivity.isKeyboardVisible());
-                break;
-            case MotionEvent.ACTION_CANCEL:
-                mKeyboardGesturePointerId = -1;
-                mKeyboardGesture.onCancel();
-                break;
-            default:
-                break;
-        }
-
-        if (result == KeyboardGestureRecognizer.Result.NONE)
-            return;
-        if (MainActivity.prefs != null && !MainActivity.prefs.keyboardGesture.get())
-            return;
-
-        if (result == KeyboardGestureRecognizer.Result.SUMMON)
-            MainActivity.showKeyboard();
-        else
-            MainActivity.hideKeyboard();
     }
 
     private void resetTransformation() {
