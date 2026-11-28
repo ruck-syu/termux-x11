@@ -50,6 +50,7 @@ import androidx.core.math.MathUtils;
 
 import com.termux.x11.input.InputStub;
 import com.termux.x11.input.TouchInputHandler;
+import com.termux.x11.utils.HardwareKeyWatch;
 
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -734,6 +735,10 @@ public class LorieView extends SurfaceView implements InputStub {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // Every physical key the focused view is handed passes here, whatever the scancode
+        // workaround decides below: the host's "has a hardware keyboard typed recently?" reading
+        // is fed from this single point (see HardwareKeyWatch).
+        HardwareKeyWatch.note(event);
         if (imeBuggyKeys.contains(event.getKeyCode())) {
             // remove messages we posted in dispatchKeyEventPreIme
             int action = event.getAction();

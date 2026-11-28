@@ -68,6 +68,7 @@ import com.termux.x11.input.InputEventSender;
 import com.termux.x11.input.InputStub;
 import com.termux.x11.input.TouchInputHandler;
 import com.termux.x11.utils.FullscreenWorkaround;
+import com.termux.x11.utils.HardwareKeyWatch;
 import com.termux.x11.utils.KeyboardCapture;
 import com.termux.x11.utils.KeyInterceptor;
 import com.termux.x11.utils.SamsungDexUtils;
@@ -806,9 +807,23 @@ public class MainActivity extends AppCompatActivity {
     }
 
     public boolean handleKey(KeyEvent e) {
+        // Every physical key the desktop receives arrives here, so this is where the host's
+        // "has a hardware keyboard typed recently?" reading is fed (see HardwareKeyWatch).
+        HardwareKeyWatch.note(e);
         if (filterOutWinKey && (e.getKeyCode() == KEYCODE_META_LEFT || e.getKeyCode() == KEYCODE_META_RIGHT || e.isMetaPressed()))
             return false;
         return mLorieKeyListener.onKey(getLorieView(), e.getKeyCode(), e);
+    }
+
+    /**
+     * {@link android.os.SystemClock#uptimeMillis()} of the last key-down from a real hardware
+     * keyboard, or 0 when this process has seen none. The host app's text-focus rule reads it
+     * instead of the keyboard-attached reading, because a connected-but-idle keyboard and an
+     * unreported pogo keyboard both break that one (see
+     * {@code com.phoshdroid.app.ime.HardwareKeyboardUse}).
+     */
+    public static long lastHardwareKeyDownUptime() {
+        return HardwareKeyWatch.lastKeyDownUptime();
     }
 
     @SuppressLint("ObsoleteSdkInt")
