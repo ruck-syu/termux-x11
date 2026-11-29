@@ -386,9 +386,6 @@ static void sendTextEvent(JNIEnv *env, __unused jobject thiz, jbyteArray text) {
 
 static void surfaceChanged(JNIEnv *env, __unused jobject thiz, jobject sfc) {
     ANativeWindow* win = sfc ? ANativeWindow_fromSurface(env, sfc) : NULL;
-    if (win)
-        ANativeWindow_acquire(win);
-
     rendererSetWindow(win);
 }
 

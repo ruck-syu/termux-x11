@@ -44,6 +44,12 @@ __unused void rendererAddBuffer(LorieBuffer* buf);
 __unused void rendererRemoveBuffer(uint64_t id);
 __unused void rendererRemoveAllBuffers(void);
 
+static inline uint64_t lorieMonotonicMillis(void) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
 static inline __always_inline void lorie_mutex_lock(pthread_mutex_t* mutex, pid_t* lockingPid) {
     // Unfortunately there is no robust mutexes in bionic.
     // Posix does not define any valid way to unlock stuck non-robust mutex
@@ -173,6 +179,9 @@ struct lorie_shared_server_state {
 
     /* ID of root window texture to be drawn. */
     uint64_t rootWindowTextureID;
+
+    /* Monotonic deadline for retaining the previous frame through resize clears. */
+    uint64_t resizeDeadlineMs;
 
     /* A signal to renderer to update root window texture content from shared fragment if needed */
     volatile uint8_t drawRequested;

@@ -113,7 +113,9 @@ static EGLContext ctx = EGL_NO_CONTEXT;
 static EGLSurface defaultSfc = EGL_NO_SURFACE, sfc = EGL_NO_SURFACE;
 static EGLConfig cfg = 0;
 static ANativeWindow *defaultWin = NULL, *win = NULL;
+static int surfaceWidth, surfaceHeight;
 static volatile struct xorg_list addedBuffers, buffers, removedBuffers;
+static LorieBuffer *lastFrame; // Renderer thread only, holds a reference across root resizes.
 
 static JNIEnv* renderEnv = NULL;
 static volatile bool stateChanged = false, windowChanged = false;
@@ -494,8 +496,7 @@ void rendererSetWindow(ANativeWindow* newWin) {
 
 static inline __always_inline void releaseWinAndSurface(ANativeWindow** anw, EGLSurface *esfc) {
     if (esfc && *esfc && *esfc != defaultSfc) {
-        // Requeue the dequeued buffer, causes flickering during window reconfiguring
-        eglSwapBuffers(egl_display, *esfc);
+        // Unbinding and destroying the EGL surface cancels its undrawn back buffer.
         if (eglMakeCurrent(egl_display, defaultSfc, defaultSfc, ctx) != EGL_TRUE)
             return vprintEglError("eglMakeCurrent failed (EGL_NO_SURFACE)", __LINE__);
         if (eglDestroySurface(egl_display, *esfc) != EGL_TRUE)
@@ -513,6 +514,18 @@ void rendererRefreshContext(void) {
     int width = pendingWin ? ANativeWindow_getWidth(pendingWin) : 0;
     int height = pendingWin ? ANativeWindow_getHeight(pendingWin) : 0;
     log("rendererSetWindow %p %d %d", pendingWin, width, height);
+
+    // Repeated callbacks for the same size can reuse the EGL surface. A real resize must cancel
+    // the old surface's pre-dequeued back buffer before drawing with the new viewport.
+    if (pendingWin && pendingWin == win && width == surfaceWidth && height == surfaceHeight &&
+        sfc != defaultSfc && sfc != EGL_NO_SURFACE) {
+        ANativeWindow_release(pendingWin);
+        pendingWin = NULL;
+        windowChanged = FALSE;
+        if (state)
+            state->drawRequested = true;
+        return;
+    }
 
     releaseWinAndSurface(&win, &sfc);
 
@@ -549,12 +562,33 @@ void rendererRefreshContext(void) {
     if (state)
         state->surfaceAvailable = state->drawRequested = state->cursor.updated = win != defaultWin;
 
-    glViewport(0, 0, ANativeWindow_getWidth(win), ANativeWindow_getHeight(win));
+    surfaceWidth = ANativeWindow_getWidth(win);
+    surfaceHeight = ANativeWindow_getHeight(win);
+    glViewport(0, 0, surfaceWidth, surfaceHeight);
     log("Xlorie: new surface applied: %p\n", sfc);
 }
 
 static void draw(GLuint id, float x0, float y0, float x1, float y1, float xfactor, uint8_t flip);
 static void drawCursor(float displayWidth, float displayHeight);
+
+static bool resizeFrameIsBlank(void) {
+    uint64_t deadline = __atomic_load_n(&state->resizeDeadlineMs, __ATOMIC_RELAXED);
+    if (!lastFrame || !deadline || lorieMonotonicMillis() >= deadline)
+        return false;
+
+    // Sample the root before compositing the pointer. A small cursor on an otherwise cleared
+    // desktop is still a blank frame for the purposes of the resize handoff.
+    for (int y = 1; y <= 3; y++) {
+        for (int x = 1; x <= 3; x++) {
+            uint8_t pixel[4] = {255, 255, 255, 255};
+            glReadPixels(surfaceWidth * x / 4, surfaceHeight * y / 4, 1, 1,
+                         GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+            if (pixel[0] > 12 || pixel[1] > 12 || pixel[2] > 12)
+                return false;
+        }
+    }
+    return true;
+}
 
 void rendererRedrawLocked(bool* waitingForBuffers) {
     float xfactor = 1.f;
@@ -566,8 +600,10 @@ void rendererRedrawLocked(bool* waitingForBuffers) {
     // Probably X server requested us to draw removed buffer and immediately requested to remove it. Let's display it one last time.
     if (!buffer)
         buffer = LorieBufferList_findById(&removedBuffers, state->rootWindowTextureID);
-    if (!buffer)
-        *waitingForBuffers = true;
+    if (!buffer) {
+        buffer = lastFrame;
+        *waitingForBuffers = !buffer || LorieBuffer_description(buffer)->id != state->rootWindowTextureID;
+    }
     pthread_spin_unlock(&bufferLock);
     if (!buffer) {
         log("Buffer %llu not found", state->rootWindowTextureID);
@@ -578,12 +614,21 @@ void rendererRedrawLocked(bool* waitingForBuffers) {
 
     // We should signal X server to not use root window while we actively copy it
     lorie_mutex_lock(&state->lock, &state->lockingPid);
-    state->drawRequested = FALSE;
+    if (desc->id == state->rootWindowTextureID)
+        state->drawRequested = FALSE;
 
     LorieBuffer_bindTexture(buffer);
     if (desc->type == LORIEBUFFER_FD)
         xfactor = (float) desc->width/(float) desc->stride;
     draw(0, -1.f, -1.f, 1.f, 1.f, xfactor, LorieBuffer_isRgba(buffer));
+    if (resizeFrameIsBlank()) {
+        // Keep the previously queued surface buffer visible, and retry on the next X vblank.
+        state->drawRequested = true;
+        state->waitForNextFrame = true;
+        lorie_mutex_unlock(&state->lock, &state->lockingPid);
+        log("Holding the last frame during a root resize clear");
+        return;
+    }
     fence = eglCreateSyncKHR(egl_display, EGL_SYNC_FENCE_KHR, NULL);
     glFlush();
 
@@ -606,8 +651,13 @@ void rendererRedrawLocked(bool* waitingForBuffers) {
     state->waitForNextFrame = true;
     lorie_mutex_unlock(&state->lock, &state->lockingPid);
 
-    if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE)
+    if (eglSwapBuffers(egl_display, sfc) != EGL_TRUE) {
         printEglError("Failed to swap buffers", __LINE__);
+    } else if (lastFrame != buffer) {
+        LorieBuffer_acquire(buffer);
+        LorieBuffer_release(lastFrame);
+        lastFrame = buffer;
+    }
 
     // Perform a little drawing operation to make sure the next buffer is ready on the next invocation of drawing
     glEnable(GL_SCISSOR_TEST);
@@ -662,6 +712,11 @@ __noreturn static void* rendererThread(void) {
             if (state && pendingState != state)
                 oldState = state;
 
+            if (state != pendingState) {
+                LorieBuffer_release(lastFrame);
+                lastFrame = NULL;
+            }
+
             state = pendingState;
             pendingState = NULL;
             stateChanged = false;
@@ -701,8 +756,10 @@ __noreturn static void* rendererThread(void) {
 
         pthread_spin_lock(&bufferLock);
         // Remove all buffers which were attached to GL.
-        while((buf = LorieBufferList_first(&removedBuffers)))
+        while((buf = LorieBufferList_first(&removedBuffers))) {
+            LorieBuffer_removeFromList(buf);
             LorieBuffer_release(buf);
+        }
         pthread_spin_unlock(&bufferLock);
         pthread_mutex_lock(&stateLock);
     }

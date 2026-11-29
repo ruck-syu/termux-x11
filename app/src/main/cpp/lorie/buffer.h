@@ -89,7 +89,7 @@ STATIC_INLINE void LorieBuffer_acquire(LorieBuffer* _Nullable buffer) {
     if (!buffer)
         return;
 
-    __sync_fetch_and_add((int*) buffer, 1); // refcount is the first object in the struct
+    __sync_fetch_and_add((int16_t*) buffer, 1); // refcount is the first object in the struct
 }
 
 /**

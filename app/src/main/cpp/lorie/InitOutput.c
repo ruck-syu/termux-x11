@@ -433,9 +433,10 @@ static Bool lorieRedraw(__unused ClientPtr pClient, __unused void *closure) {
         pvfb->state->drawRequested = TRUE;
     }
 
-    if (pvfb->state->drawRequested || pvfb->state->cursor.moved || pvfb->state->cursor.updated) {
+    if (priv->buffer && (nonEmpty || !pvfb->state->rootWindowTextureID))
         pvfb->state->rootWindowTextureID = LorieBuffer_description(priv->buffer)->id;
 
+    if (pvfb->state->drawRequested || pvfb->state->cursor.moved || pvfb->state->cursor.updated) {
         // Sending signal about pending root window changes to renderer thread.
         // We do not explicitly lock the pvfb->state->lock here because we do not want to wait
         // for all drawing operations to be finished.
@@ -516,12 +517,24 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     PixmapPtr oldPixmap, newPixmap;
     BoxRec box = { 0, 0, width, height };
 
+    // A compositor can submit a cleared frame while rebuilding its output. Bound the hold so
+    // a desktop that is meant to be black will still be presented after a resize.
+    __atomic_store_n(&pvfb->state->resizeDeadlineMs, lorieMonotonicMillis() + 500, __ATOMIC_RELAXED);
+
     // Drain all pending vblanks.
     loriePerformVblanks();
 
     // Restore root window pixmap.
     present_restore_screen_pixmap(pScreenPtr);
 
+    oldPixmap = pScreen->GetScreenPixmap(pScreen);
+    newPixmap = pScreen->CreatePixmap(pScreen, width, height, pScreen->rootDepth, CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED);
+    pScreen->SetScreenPixmap(newPixmap);
+    if (oldPixmap)
+        TraverseTree(pScreen->root, lorieSetPixmapVisitWindow, oldPixmap);
+
+    // Resize and exposure handling can paint the root. Send those writes to the new pixmap
+    // so the renderer can still display the previous frame.
     SetRootClip(pScreen, ROOT_CLIP_NONE);
 
     pScreen->root->drawable.width = pvfb->root.width = pScreen->width = width;
@@ -529,9 +542,10 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     pScreen->mmWidth = ((double) (width)) * 25.4 / monitorResolution;
     pScreen->mmHeight = ((double) (height)) * 25.4 / monitorResolution;
 
-    oldPixmap = pScreen->GetScreenPixmap(pScreen);
-    newPixmap = pScreen->CreatePixmap(pScreen, width, height, pScreen->rootDepth, CREATE_PIXMAP_USAGE_LORIEBUFFER_BACKED);
-    pScreen->SetScreenPixmap(newPixmap);
+    pScreen->ResizeWindow(pScreen->root, 0, 0, width, height, NULL);
+    RegionReset(&pScreen->root->winSize, &box);
+    SetRootClip(pScreen, ROOT_CLIP_FULL);
+
     if (pvfb->damage) {
         DamageUnregister(pvfb->damage);
         DamageDestroy(pvfb->damage);
@@ -541,8 +555,6 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
     if (!pvfb->damage)
         FatalError("Couldn't setup damage\n");
 
-    DamageRegister(&newPixmap->drawable, pvfb->damage);
-
     if (oldPixmap) {
         GCPtr gc = GetScratchGC(newPixmap->drawable.depth, pScreen);
         if (gc) {
@@ -550,16 +562,12 @@ static Bool lorieRRScreenSetSize(ScreenPtr pScreen, CARD16 width, CARD16 height,
             gc->ops->CopyArea(&oldPixmap->drawable, &newPixmap->drawable, gc, 0, 0, min(oldPixmap->drawable.width, newPixmap->drawable.width), min(oldPixmap->drawable.height, newPixmap->drawable.height), 0, 0);
             FreeScratchGC(gc);
         }
-        TraverseTree(pScreen->root, lorieSetPixmapVisitWindow, oldPixmap);
         pScreen->DestroyPixmap(oldPixmap);
     }
 
+    // The resize itself has finished. Begin tracking damage from subsequent draws.
+    DamageRegister(&newPixmap->drawable, pvfb->damage);
     lorieRegisterBuffer(LORIE_BUFFER_FROM_PIXMAP(pScreenPtr->devPrivate));
-
-    pScreen->ResizeWindow(pScreen->root, 0, 0, width, height, NULL);
-    RegionReset(&pScreen->root->winSize, &box);
-
-    SetRootClip(pScreen, ROOT_CLIP_FULL);
 
     RRScreenSizeNotify(pScreen);
     update_desktop_dimensions();
