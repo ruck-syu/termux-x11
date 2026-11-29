@@ -86,6 +86,7 @@ public class MainActivity extends AppCompatActivity {
     // Host services can load this class before the activity, on a worker thread.
     public static Handler handler = new Handler(Looper.getMainLooper());
     FrameLayout frm;
+    private FullscreenWorkaround mFullscreenWorkaround;
     private TouchInputHandler mInputHandler;
     protected ICmdEntryInterface service = null;
     public TermuxX11ExtraKeys mExtraKeys;
@@ -250,8 +251,9 @@ public class MainActivity extends AppCompatActivity {
 
         inputMethodManager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
 
-        // Taken from Stackoverflow answer https://stackoverflow.com/questions/7417123/android-how-to-adjust-layout-in-full-screen-mode-when-softkeyboard-is-visible/7509285#
-        FullscreenWorkaround.assistActivity(this);
+        // Resizes the root content view at the start of the IME inset animation (with settled-inset
+        // and visible-frame fallbacks) so the X display dodges the keyboard as it slides in.
+        mFullscreenWorkaround = FullscreenWorkaround.assistActivity(this);
         mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         mNotification = buildNotification();
         mNotificationManager.notify(mNotificationId, mNotification);
@@ -277,6 +279,7 @@ public class MainActivity extends AppCompatActivity {
 
         onReceiveConnection(getIntent());
         findViewById(android.R.id.content).addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> makeSureHelpersAreVisibleAndInScreenBounds());
+        frm.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> makeSureHelpersAreVisibleAndInScreenBounds());
 
         // Reserve the entire view area from Android's system gesture zones so the
         // bottom-edge swipe-up reaches the X11 surface instead of triggering Android
@@ -912,6 +915,8 @@ public class MainActivity extends AppCompatActivity {
             inputMethodManager.hideSoftInputFromWindow(getWindow().getDecorView().getRootView().getWindowToken(), 0);
 
         orientation = newConfig.orientation;
+        if (mFullscreenWorkaround != null)
+            mFullscreenWorkaround.onConfigurationChanged();
         setTerminalToolbarView();
         // r7: a move between displays arrives here (configChanges covers it).
         applyPhoshdroidPadding();

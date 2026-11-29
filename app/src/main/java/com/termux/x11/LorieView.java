@@ -51,12 +51,12 @@ import androidx.core.math.MathUtils;
 import com.termux.x11.input.InputStub;
 import com.termux.x11.input.TouchInputHandler;
 import com.termux.x11.utils.HardwareKeyWatch;
+import com.termux.x11.utils.ImeResizePolicy;
 
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
-import java.util.regex.PatternSyntaxException;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -627,40 +627,15 @@ public class LorieView extends SurfaceView implements InputStub {
      */
     void getDimensionsFromSettings() {
         Prefs prefs = MainActivity.getPrefs();
-        int width = getMeasuredWidth();
-        int height = getMeasuredHeight();
-        int w = width;
-        int h = height;
-        switch(prefs.displayResolutionMode.get()) {
-            case "scaled": {
-                int scale = prefs.displayScale.get();
-                w = width * 100 / scale;
-                h = height * 100 / scale;
-                break;
-            }
-            case "exact": {
-                String[] resolution = prefs.displayResolutionExact.get().split("x");
-                w = Integer.parseInt(resolution[0]);
-                h = Integer.parseInt(resolution[1]);
-                break;
-            }
-            case "custom": {
-                try {
-                    String[] resolution = prefs.displayResolutionCustom.get().split("x");
-                    w = Integer.parseInt(resolution[0]);
-                    h = Integer.parseInt(resolution[1]);
-                } catch (NumberFormatException | PatternSyntaxException ignored) {
-                    w = 1280;
-                    h = 1024;
-                }
-                break;
-            }
-        }
-
-        if (prefs.adjustResolution.get() && ((width < height && w > h) || (width > height && w < h)))
-            p.set(h, w);
-        else
-            p.set(w, h);
+        ImeResizePolicy.ScreenSize size = ImeResizePolicy.resolveScreenSize(
+                getMeasuredWidth(),
+                getMeasuredHeight(),
+                prefs.displayResolutionMode.get(),
+                prefs.displayScale.get(),
+                prefs.displayResolutionExact.get(),
+                prefs.displayResolutionCustom.get(),
+                prefs.adjustResolution.get());
+        p.set(size.width, size.height);
     }
 
     @Override
